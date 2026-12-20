@@ -12,16 +12,30 @@ See [SKILL.md](SKILL.md) for the complete AI agent workflow and tool-usage proto
 
 ---
 
+## Founding principle: augment artists, don't replace them
+
+**Help artists and independent animation studios make ambitious anime without
+giving up creative control, artistic identity, or craftsmanship.**
+
+The artist owns the story, design, acting, key poses, style, and final approval.
+The assistant can propose construction guides, roughs, cleanup, in-betweens,
+flat colors, and consistency checks when the artist delegates that pass. Work
+stays in editable CSP layers and cels rather than a flattened final image.
+
+Start with the [artist-first workflow and pilot](docs/ARTIST_FIRST_WORKFLOW.md).
+It defines what to approve, where drafts can go, how to discard them, and which
+protections the current bridge does **not** enforce automatically.
+
 ## Upstream Base: CLIP STUDIO PAINT 5.1.2 Production MCP
 
 > [!IMPORTANT]
 > **Unofficial community project.** This repository is not affiliated with, endorsed by, or supported by CELSYS. It is a local stdio MCP bridge for **Windows + CLIP STUDIO PAINT 5.1.2.0 production + `zh-CN` + DPI 120**. Other CSP versions, preview/Early Access builds, locales, DPI values, and operating systems are not supported by the bundled strict profile.
 
-As of 2026-08-25, the CELSYS public documentation reviewed for this project does not document a general-purpose CSP document/layer API, scripting runtime, MCP, or supported headless CLI; its published SDK is scoped to EX filter plug-ins. In the validated 5.1.2 `zh-CN` profile, CSP's custom-drawn areas also do not expose meaningful layer, brush, or menu objects through Windows UI Automation. This project therefore offers 33 deliberately constrained capabilities built from visible-window inspection, screenshots, allowlisted input, registered shortcuts/Auto Actions, and file exchange. It is **not** a native layer-object API and cannot honestly expose every internal CSP function.
+As of 2026-08-25, the CELSYS public documentation reviewed for this project does not document a general-purpose CSP document/layer API, scripting runtime, MCP, or supported headless CLI; its published SDK is scoped to EX filter plug-ins. In the validated 5.1.2 `zh-CN` profile, CSP's custom-drawn areas also do not expose meaningful layer, brush, or menu objects through Windows UI Automation. This project provides CSP automation capabilities built from visible-window inspection, screenshots, allowlisted input, registered shortcuts/Auto Actions, and file exchange. It is **not** a native layer-object API and cannot honestly expose every internal CSP function.
 
 ## What is included
 
-- 33 MCP tools; see the complete [tool catalog](docs/TOOL_CATALOG.md).
+- 48 MCP tools, including an isolated stroke preview; see the complete [tool catalog](docs/TOOL_CATALOG.md).
 - CSP executable attestation: fixed path, Authenticode signature, CELSYS company field, exact file version, and SHA-256.
 - Per-Monitor DPI Awareness V2 with a strict `zh-CN` / DPI 120 production profile.
 - Process, main-window, foreground-window, dialog, display, user-activity, screenshot, pixel sampling, and screenshot-difference inspection.

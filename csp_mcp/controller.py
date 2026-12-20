@@ -1595,13 +1595,24 @@ class CspController:
 
         return self._verified_input(hwnd=hwnd, capture_id=capture_id, operation=operation, state_change="confirmed")
 
+    @staticmethod
+    def _require_experimental_input() -> None:
+        if os.environ.get("CSP_MCP_ENABLE_EXPERIMENTAL_INPUT") != "1":
+            raise BridgeError(
+                "E_POLICY_DENIED",
+                "Unchecked input is disabled. Preview strokes or use preflight-bound tools.",
+                stage="validation",
+                recovery=["Use csp_preview_strokes to review before editing"],
+            )
+
     def quick_draw(
         self,
         strokes: list[dict[str, Any]],
         region: str = "canvas",
         hwnd: int = 0,
     ) -> dict[str, Any]:
-        """Draw pressure-sensitive PT_PEN strokes directly without preflight/capture ceremony."""
+        """Experimental scratch input, disabled by default."""
+        self._require_experimental_input()
         record = self._target(hwnd, for_input=False)
         win.focus_window(record.hwnd)
         completed = 0
@@ -1629,7 +1640,8 @@ class CspController:
         return ok_result({"strokeCount": completed, "region": region})
 
     def quick_shortcut(self, keys: list[str], count: int = 1, hwnd: int = 0) -> dict[str, Any]:
-        """Send a keyboard shortcut directly to CSP (e.g. ['CTRL', 'SHIFT', 'N'] for new layer)."""
+        """Experimental scratch input, disabled by default."""
+        self._require_experimental_input()
         record = self._target(hwnd, for_input=False)
         win.focus_window(record.hwnd)
         upper_keys = [k.upper() for k in keys]
@@ -1683,7 +1695,8 @@ class CspController:
         region: str = "canvas",
         hwnd: int = 0,
     ) -> dict[str, Any]:
-        """Draw a parametric Loomis anime head: simple shapes/lines first (LO), then refined line art (Douga)."""
+        """Draw a parametric Loomis anime head using experimental input."""
+        self._require_experimental_input()
         import math
 
         def bezier(p0: tuple[float, float], p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float],

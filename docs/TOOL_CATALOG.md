@@ -1,6 +1,6 @@
 # 工具目录
 
-当前版本公开 33 个 CSP 专用工具。
+当前版本公开 48 个 CSP 专用工具。
 
 ## 只读检查
 
@@ -56,3 +56,23 @@
 | `csp_native_file_dialog` | 以精确路径、意图、提交标志和 dialog HWND 令牌填写/提交原生文件对话框 |
 
 底层原语覆盖可见窗口、截图、受限键鼠、已登记命令/Auto Actions 和白名单文件交换。10 个原子输入工具在 Codex 配置层直通，但服务端全部要求由仍需人工批准的 `csp_preflight` 生成精确、单次令牌。任何可见标准 `#32770` 对话框都会撤销普通截图授权并阻止通用输入，只允许令牌绑定的专用文件对话框工具或精确取消。生产策略拒绝 `Ctrl+S`、被声明为文件 I/O 或未作无文件-I/O声明的 Auto Action、账号、云端与发布流程；服务无法解析 `.laf` 来证明声明真假。登记命令、管理员声明和前后截图只提高可见结果置信度，不构成文档/图层语义验证。CSP 没有公开的通用文档/图层对象 API，因此不存在可诚实实现的 `get_layers`、`set_brush_object` 或 headless render 等工具。
+
+## Fork drawing tools
+
+| Tool | Role |
+| --- | --- |
+| `csp_preview_strokes` | Render a transparent proposal with no CSP input or file writes. |
+| `csp_set_canvas_bounds` | Calibrate canvas bounds relative to the CSP client area. |
+| `csp_get_canvas_bounds` | Read the current canvas calibration. |
+| `csp_pen_stroke` | Preflight-bound pressure stroke. |
+| `csp_pen_curve` | Preflight-bound cubic pressure stroke. |
+| `csp_pen_tap` | Preflight-bound pen tap. |
+| `csp_batch_strokes` | Preflight-bound pressure stroke batch. |
+| `csp_quick_draw` | Experimental direct drawing; disabled by default. |
+| `csp_quick_shortcut` | Experimental direct shortcut; disabled by default. |
+| `csp_new_layer` | Experimental shortcut for a raster layer; disabled by default. |
+| `csp_draw_head` | Experimental parametric head drawing; disabled by default. |
+| `csp_select_tool` | Experimental brush tool shortcut; disabled by default. |
+| `csp_set_brush_size` | Experimental brush size shortcut; disabled by default. |
+| `csp_set_opacity` | Experimental opacity shortcut; disabled by default. |
+| `csp_undo` | Experimental direct Undo; use the registered preflight command instead. |

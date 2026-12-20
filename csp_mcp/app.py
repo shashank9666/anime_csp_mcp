@@ -4,13 +4,16 @@ import base64
 import asyncio
 import json
 import threading
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import Field
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 
 from .controller import CspController
 from .errors import ToolEnvelope, ok_result
+from .stroke_preview import PreviewStroke, render_preview
 
 
 INSTRUCTIONS = """仅控制经签名和哈希验证的 CLIP STUDIO PAINT 5.1.2。任何点击、拖动、滚动、文字、导航键、登记命令、Auto Action、命令序列或原生文件对话框操作，都必须先调用 csp_preflight，批准精确工具名和完整参数。普通界面输入在 preflight 返回并聚焦 CSP 后重新调用 csp_capture，再把新 captureId 与单次 confirmToken 交给原子工具；文件对话框令牌直接绑定 exact main/dialog HWND。标准 #32770 对话框出现时只使用 csp_native_file_dialog 或 csp_cancel。不要把截图变化称为图层级语义确认。发现用户键鼠输入、版本/DPI/语言变化或多窗口歧义时停止。路径参数型工具只在白名单素材目录读写；禁止解析或修改 .clip 二进制，禁止尝试私有 Companion 协议、DLL 注入、账号、商店、云同步和发布操作。"""
@@ -94,6 +97,26 @@ async def csp_capture(
     metadata, png = await _call(controller.capture, hwnd, region, max_width)
     return [
         TextContent(type="text", text=json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))),
+        ImageContent(type="image", data=base64.b64encode(png).decode("ascii"), mimeType="image/png"),
+    ]
+
+
+@mcp.tool(
+    name="csp_preview_strokes",
+    title="Preview proposed artwork without drawing",
+    description="Render canvas-relative pressure strokes to a transparent PNG for artist review. No CSP input or file writes.",
+    annotations=RO,
+    structured_output=False,
+)
+async def csp_preview_strokes(
+    strokes: Annotated[list[PreviewStroke], Field(min_length=1, max_length=32)],
+    width: Annotated[int, Field(ge=32, le=2048)],
+    height: Annotated[int, Field(ge=32, le=2048)],
+    brush_px: Annotated[float, Field(ge=1, le=40)] = 3,
+) -> list[TextContent | ImageContent]:
+    png = await asyncio.to_thread(render_preview, strokes, width, height, brush_px)
+    return [
+        TextContent(type="text", text="Preview only. No document was edited. If accepted, import or paste as a separate draft layer."),
         ImageContent(type="image", data=base64.b64encode(png).decode("ascii"), mimeType="image/png"),
     ]
 
