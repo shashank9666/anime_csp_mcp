@@ -219,7 +219,10 @@ class CspController:
         )
         company = str(identity.get("company", ""))
         identity["companyMatches"] = self.settings.expected_company_contains.casefold() in company.casefold()
-        identity["versionAllowed"] = identity.get("fileVersion") in self.settings.allowed_file_versions
+        identity["versionAllowed"] = (
+            "*" in self.settings.allowed_file_versions
+            or identity.get("fileVersion") in self.settings.allowed_file_versions
+        )
         identity["sha256Allowed"] = str(identity.get("sha256", "")).upper() in self.settings.allowed_sha256
         identity["supported"] = all(
             [
