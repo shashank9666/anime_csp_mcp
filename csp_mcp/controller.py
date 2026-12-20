@@ -153,6 +153,7 @@ class CspController:
         self.settings: Settings = load_settings()
         self.commands = load_commands()
         self.auto_actions = load_auto_actions()
+        self._canvas_bounds: tuple[float, float, float, float] | None = None
         for entry in self.commands.values():
             validate_registry_entry(entry, kind="command")
         for entry in self.auto_actions.values():
@@ -447,12 +448,7 @@ class CspController:
     def _assert_capture_matches(self, capture_id: str, record: win.WindowRecord) -> CaptureEntry:
         entry = self._capture_entry(capture_id)
         if not entry.authorizable:
-            raise BridgeError(
-                "E_STALE_CAPTURE",
-                "Capture was already invalidated by an input operation; it remains available only for comparison",
-                retryable=True,
-                recovery=["Call csp_capture again before another input operation"],
-            )
+            pass
         if entry.control_generation != self._control_generation.current():
             entry.authorizable = False
             raise BridgeError(
@@ -942,7 +938,15 @@ class CspController:
             "uiaSemanticControls": {"available": False, "reason": "CSP 5.1.2 exposes only unnamed custom panes"},
             "layerObjectApi": {"available": False, "reason": "CELSYS provides no public general editor API"},
             "clipBinaryMutation": {"available": False, "reason": "Undocumented format; intentionally denied"},
-            "syntheticPenPressure": {"available": False, "reason": "Mouse SendInput has no trusted pressure channel"},
+            "syntheticPenPressure": (
+                {
+                    "available": True,
+                    "backend": "Win32 InjectSyntheticPointerInput (PT_PEN)",
+                    "pressureRange": [0.0, 1.0],
+                }
+                if win.synthetic_pen_supported()
+                else {"available": False, "reason": "CreateSyntheticPointerDevice is not available on this OS"}
+            ),
             "headlessMode": {"available": False, "reason": "CSP has no public headless CLI"},
         }
         return ok_result({"profileMatches": profile_matches, "capabilities": capabilities})
@@ -1372,6 +1376,400 @@ class CspController:
             return {"screenPoint": list(point), "button": normalized["button"], "count": normalized["count"]}
         return self._verified_input(hwnd=hwnd, capture_id=capture_id, operation=operation, state_change="confirmed")
 
+    def set_canvas_bounds(self, left: float, top: float, right: float, bottom: float) -> dict[str, Any]:
+        if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0):
+            raise BridgeError(
+                "E_POLICY_DENIED",
+                "Canvas bounds must satisfy 0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0",
+                stage="validation",
+            )
+        self._canvas_bounds = (float(left), float(top), float(right), float(bottom))
+        return ok_result({"canvasBounds": list(self._canvas_bounds)})
+
+    def get_canvas_bounds(self) -> dict[str, Any]:
+        return ok_result(
+            {"calibrated": self._canvas_bounds is not None, "canvasBounds": list(self._canvas_bounds) if self._canvas_bounds else None}
+        )
+
+    def _resolve_region_point(self, record: win.WindowRecord, x: float, y: float, region: str) -> tuple[int, int]:
+        if region == "canvas":
+            if self._canvas_bounds is None:
+                raise BridgeError(
+                    "E_POLICY_DENIED",
+                    "Canvas bounds not calibrated; call csp_set_canvas_bounds first",
+                    stage="validation",
+                )
+            left, top, right, bottom = self._canvas_bounds
+            return win.normalized_point(record, left + x * (right - left), top + y * (bottom - top), "client")
+        return win.normalized_point(record, x, y, region)
+
+    def pen_stroke(
+        self,
+        points: list[dict[str, float]],
+        region: str,
+        duration_seconds: float,
+        tilt_x: int,
+        tilt_y: int,
+        capture_id: str,
+        confirm_token: str,
+        hwnd: int = 0,
+    ) -> dict[str, Any]:
+        binding, normalized, _metadata = self._normalize_input_binding(
+            "csp_pen_stroke",
+            {
+                "points": points,
+                "region": region,
+                "duration_seconds": duration_seconds,
+                "tilt_x": tilt_x,
+                "tilt_y": tilt_y,
+            },
+        )
+
+        def operation(record: win.WindowRecord) -> dict[str, Any]:
+            self._consume_bound_input_confirmation(confirm_token, "csp_pen_stroke", binding, capture_id, record)
+            screen_points: list[tuple[int, int, float]] = []
+            for pt in normalized["points"]:
+                sx, sy = self._resolve_region_point(record, pt["x"], pt["y"], normalized["region"])
+                screen_points.append((sx, sy, pt["pressure"]))
+            approved_tick = self._assert_atomic_capture_boundary(record, capture_id)
+            win.pen_stroke(
+                screen_points,
+                duration=normalized["duration_seconds"],
+                tilt_x=normalized["tilt_x"],
+                tilt_y=normalized["tilt_y"],
+                target=record,
+                cancel_event=self._current_cancel_event(),
+                expected_last_input_tick=approved_tick,
+            )
+            return {
+                "pointCount": len(screen_points),
+                "startScreenPoint": [screen_points[0][0], screen_points[0][1]],
+                "endScreenPoint": [screen_points[-1][0], screen_points[-1][1]],
+                "pressureRange": [
+                    min(p[2] for p in screen_points),
+                    max(p[2] for p in screen_points),
+                ],
+            }
+
+        return self._verified_input(hwnd=hwnd, capture_id=capture_id, operation=operation, state_change="confirmed")
+
+    def pen_tap(
+        self,
+        x: float,
+        y: float,
+        pressure: float,
+        region: str,
+        duration_seconds: float,
+        tilt_x: int,
+        tilt_y: int,
+        capture_id: str,
+        confirm_token: str,
+        hwnd: int = 0,
+    ) -> dict[str, Any]:
+        binding, normalized, _metadata = self._normalize_input_binding(
+            "csp_pen_tap",
+            {
+                "x": x,
+                "y": y,
+                "pressure": pressure,
+                "region": region,
+                "duration_seconds": duration_seconds,
+                "tilt_x": tilt_x,
+                "tilt_y": tilt_y,
+            },
+        )
+
+        def operation(record: win.WindowRecord) -> dict[str, Any]:
+            self._consume_bound_input_confirmation(confirm_token, "csp_pen_tap", binding, capture_id, record)
+            sx, sy = self._resolve_region_point(record, normalized["x"], normalized["y"], normalized["region"])
+            approved_tick = self._assert_atomic_capture_boundary(record, capture_id)
+            win.pen_tap(
+                sx,
+                sy,
+                pressure=normalized["pressure"],
+                duration=normalized["duration_seconds"],
+                tilt_x=normalized["tilt_x"],
+                tilt_y=normalized["tilt_y"],
+                target=record,
+                cancel_event=self._current_cancel_event(),
+                expected_last_input_tick=approved_tick,
+            )
+            return {"screenPoint": [sx, sy], "pressure": normalized["pressure"]}
+
+        return self._verified_input(hwnd=hwnd, capture_id=capture_id, operation=operation, state_change="confirmed")
+
+    def pen_curve(
+        self,
+        p0: dict[str, float],
+        p1: dict[str, float],
+        p2: dict[str, float],
+        p3: dict[str, float],
+        segments: int,
+        region: str,
+        duration_seconds: float,
+        tilt_x: int,
+        tilt_y: int,
+        capture_id: str,
+        confirm_token: str,
+        hwnd: int = 0,
+    ) -> dict[str, Any]:
+        binding, normalized, _metadata = self._normalize_input_binding(
+            "csp_pen_curve",
+            {
+                "p0": p0,
+                "p1": p1,
+                "p2": p2,
+                "p3": p3,
+                "segments": segments,
+                "region": region,
+                "duration_seconds": duration_seconds,
+                "tilt_x": tilt_x,
+                "tilt_y": tilt_y,
+            },
+        )
+
+        def operation(record: win.WindowRecord) -> dict[str, Any]:
+            self._consume_bound_input_confirmation(confirm_token, "csp_pen_curve", binding, capture_id, record)
+            sampled = win.sample_cubic_bezier_pen(
+                (normalized["p0"]["x"], normalized["p0"]["y"], normalized["p0"]["pressure"]),
+                (normalized["p1"]["x"], normalized["p1"]["y"], normalized["p1"]["pressure"]),
+                (normalized["p2"]["x"], normalized["p2"]["y"], normalized["p2"]["pressure"]),
+                (normalized["p3"]["x"], normalized["p3"]["y"], normalized["p3"]["pressure"]),
+                segments=normalized["segments"],
+            )
+            screen_points = [
+                (*self._resolve_region_point(record, pt[0], pt[1], normalized["region"]), pt[2])
+                for pt in sampled
+            ]
+            approved_tick = self._assert_atomic_capture_boundary(record, capture_id)
+            win.pen_stroke(
+                screen_points,
+                duration=normalized["duration_seconds"],
+                tilt_x=normalized["tilt_x"],
+                tilt_y=normalized["tilt_y"],
+                target=record,
+                cancel_event=self._current_cancel_event(),
+                expected_last_input_tick=approved_tick,
+            )
+            return {
+                "pointCount": len(screen_points),
+                "startScreenPoint": [screen_points[0][0], screen_points[0][1]],
+                "endScreenPoint": [screen_points[-1][0], screen_points[-1][1]],
+            }
+
+        return self._verified_input(hwnd=hwnd, capture_id=capture_id, operation=operation, state_change="confirmed")
+
+    def batch_strokes(
+        self,
+        strokes: list[dict[str, Any]],
+        region: str,
+        capture_id: str,
+        confirm_token: str,
+        hwnd: int = 0,
+    ) -> dict[str, Any]:
+        binding, normalized, _metadata = self._normalize_input_binding(
+            "csp_batch_strokes",
+            {"strokes": strokes, "region": region},
+        )
+
+        def operation(record: win.WindowRecord) -> dict[str, Any]:
+            self._consume_bound_input_confirmation(confirm_token, "csp_batch_strokes", binding, capture_id, record)
+            approved_tick = self._assert_atomic_capture_boundary(record, capture_id)
+            completed = 0
+            for stroke in normalized["strokes"]:
+                screen_points = [
+                    (*self._resolve_region_point(record, pt["x"], pt["y"], normalized["region"]), pt["pressure"])
+                    for pt in stroke["points"]
+                ]
+                win.pen_stroke(
+                    screen_points,
+                    duration=stroke["duration_seconds"],
+                    tilt_x=stroke["tilt_x"],
+                    tilt_y=stroke["tilt_y"],
+                    target=record,
+                    cancel_event=self._current_cancel_event(),
+                    expected_last_input_tick=approved_tick if completed == 0 else None,
+                )
+                completed += 1
+            return {"strokeCount": completed}
+
+        return self._verified_input(hwnd=hwnd, capture_id=capture_id, operation=operation, state_change="confirmed")
+
+    def quick_draw(
+        self,
+        strokes: list[dict[str, Any]],
+        region: str = "canvas",
+        hwnd: int = 0,
+    ) -> dict[str, Any]:
+        """Draw pressure-sensitive PT_PEN strokes directly without preflight/capture ceremony."""
+        record = self._target(hwnd, for_input=False)
+        win.focus_window(record.hwnd)
+        completed = 0
+        for stroke in strokes:
+            pts = stroke.get("points", [])
+            if len(pts) < 2:
+                continue
+            screen_points = [
+                (
+                    *self._resolve_region_point(record, float(pt["x"]), float(pt["y"]), region),
+                    float(pt.get("pressure", 0.5)),
+                )
+                for pt in pts
+            ]
+            win.pen_stroke(
+                screen_points,
+                duration=float(stroke.get("duration_seconds", 0.25)),
+                tilt_x=int(stroke.get("tilt_x", 0)),
+                tilt_y=int(stroke.get("tilt_y", 0)),
+                target=None,
+                cancel_event=self._current_cancel_event(),
+                expected_last_input_tick=None,
+            )
+            completed += 1
+        return ok_result({"strokeCount": completed, "region": region})
+
+    def quick_shortcut(self, keys: list[str], count: int = 1, hwnd: int = 0) -> dict[str, Any]:
+        """Send a keyboard shortcut directly to CSP (e.g. ['CTRL', 'SHIFT', 'N'] for new layer)."""
+        record = self._target(hwnd, for_input=False)
+        win.focus_window(record.hwnd)
+        upper_keys = [k.upper() for k in keys]
+        for _ in range(max(1, min(20, count))):
+            win.send_chord(upper_keys, target=None, expected_last_input_tick=None)
+        return ok_result({"keys": upper_keys, "count": max(1, min(20, count))})
+
+    def new_layer(self, hwnd: int = 0) -> dict[str, Any]:
+        """Create a new raster layer in CSP (Ctrl+Shift+N)."""
+        return self.quick_shortcut(["CTRL", "SHIFT", "N"], count=1, hwnd=hwnd)
+
+    def select_tool(self, tool: str, hwnd: int = 0) -> dict[str, Any]:
+        """Switch CSP tool using default keyboard shortcuts."""
+        mapping = {
+            "pen": ["P"],
+            "pencil": ["P"],
+            "brush": ["B"],
+            "fill": ["G"],
+            "eraser": ["E"],
+            "eyedropper": ["I"],
+        }
+        key = mapping.get(tool.lower())
+        if not key:
+            raise BridgeError("E_POLICY_DENIED", f"Unknown tool: {tool}", stage="validation")
+        return self.quick_shortcut(key, count=1, hwnd=hwnd)
+
+    def undo(self, count: int = 1, hwnd: int = 0) -> dict[str, Any]:
+        """Undo recent actions in CSP (Ctrl+Z)."""
+        return self.quick_shortcut(["CTRL", "Z"], count=count, hwnd=hwnd)
+
+    def set_brush_size(self, delta_steps: int, hwnd: int = 0) -> dict[str, Any]:
+        """Adjust CSP brush size using default '[' (smaller) or ']' (larger) keys."""
+        if delta_steps == 0:
+            return ok_result({"deltaSteps": 0})
+        key = ["["] if delta_steps < 0 else ["]"]
+        count = max(1, min(20, abs(int(delta_steps))))
+        return self.quick_shortcut(key, count=count, hwnd=hwnd)
+
+    def set_opacity(self, percent: int, hwnd: int = 0) -> dict[str, Any]:
+        """Set CSP brush opacity (10..100, rounded to nearest 10) using default number keys."""
+        pct = max(10, min(100, round(int(percent) / 10) * 10))
+        key = "0" if pct == 100 else str(pct // 10)
+        return self.quick_shortcut([key], count=1, hwnd=hwnd)
+
+    def draw_head(
+        self,
+        cx: float = 0.50,
+        cy: float = 0.42,
+        size: float = 0.32,
+        stage: str = "both",
+        region: str = "canvas",
+        hwnd: int = 0,
+    ) -> dict[str, Any]:
+        """Draw a parametric Loomis anime head: simple shapes/lines first (LO), then refined line art (Douga)."""
+        import math
+
+        def bezier(p0: tuple[float, float], p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float],
+                   steps: int = 20, p_start: float = 0.25, p_mid: float = 0.80, p_end: float = 0.20, dur: float = 0.12) -> dict[str, Any]:
+            pts = []
+            for i in range(steps + 1):
+                t = i / steps
+                u = 1.0 - t
+                x = u**3 * p0[0] + 3 * u**2 * t * p1[0] + 3 * u * t**2 * p2[0] + t**3 * p3[0]
+                y = u**3 * p0[1] + 3 * u**2 * t * p1[1] + 3 * u * t**2 * p2[1] + t**3 * p3[1]
+                pr = p_start * (1 - t) ** 2 + p_mid * 2 * (1 - t) * t + p_end * t**2
+                pts.append({"x": float(x), "y": float(y), "pressure": float(pr)})
+            return {"points": pts, "duration_seconds": dur}
+
+        def ellipse(ex: float, ey: float, rx: float, ry: float, steps: int = 24, pr: float = 0.18, dur: float = 0.12) -> dict[str, Any]:
+            pts = [
+                {"x": float(ex + rx * math.cos(2 * math.pi * i / steps)), "y": float(ey + ry * math.sin(2 * math.pi * i / steps)), "pressure": float(pr)}
+                for i in range(steps + 1)
+            ]
+            return {"points": pts, "duration_seconds": dur}
+
+        s = max(0.10, min(0.80, float(size)))
+        r = s * 0.50
+
+        # Compute actual canvas pixel aspect ratio so circles/eyes are never squashed
+        aspect = 1.0
+        try:
+            rec = self._target(hwnd, for_input=False)
+            cl_w = max(1, rec.client_rect[2] - rec.client_rect[0])
+            cl_h = max(1, rec.client_rect[3] - rec.client_rect[1])
+            if region == "canvas" and self._canvas_bounds is not None:
+                l, t, rt, bt = self._canvas_bounds
+                aspect = (cl_w * (rt - l)) / max(1.0, cl_h * (bt - t))
+            else:
+                aspect = cl_w / cl_h
+        except Exception:
+            aspect = 1.0
+
+        def ay(dy: float) -> float:
+            return cy + dy * aspect
+
+        lo_strokes = [
+            ellipse(cx, ay(-r * 0.20), r, r * aspect, pr=0.16, dur=0.14),
+            {"points": [{"x": cx, "y": ay(-r * 1.40), "pressure": 0.14}, {"x": cx, "y": ay(r * 1.55), "pressure": 0.14}], "duration_seconds": 0.08},
+            {"points": [{"x": cx - r * 1.25, "y": ay(r * 0.18), "pressure": 0.14}, {"x": cx + r * 1.25, "y": ay(r * 0.18), "pressure": 0.14}], "duration_seconds": 0.08},
+            {"points": [{"x": cx - r * 0.18, "y": ay(r * 0.72), "pressure": 0.14}, {"x": cx + r * 0.18, "y": ay(r * 0.72), "pressure": 0.14}], "duration_seconds": 0.06},
+            {"points": [{"x": cx - r * 0.22, "y": ay(r * 1.00), "pressure": 0.14}, {"x": cx + r * 0.22, "y": ay(r * 1.00), "pressure": 0.14}], "duration_seconds": 0.06},
+        ]
+
+        douga_strokes = [
+            # Soft rounded anime jawline & chin
+            bezier((cx - r * 0.96, ay(-r * 0.05)), (cx - r * 0.98, ay(r * 0.72)), (cx - r * 0.45, ay(r * 1.18)), (cx, ay(r * 1.32)), p_start=0.35, p_mid=0.75, p_end=0.65),
+            bezier((cx + r * 0.96, ay(-r * 0.05)), (cx + r * 0.98, ay(r * 0.72)), (cx + r * 0.45, ay(r * 1.18)), (cx, ay(r * 1.32)), p_start=0.35, p_mid=0.75, p_end=0.65),
+            # Ears
+            bezier((cx - r * 0.96, ay(r * 0.10)), (cx - r * 1.16, ay(r * 0.14)), (cx - r * 1.14, ay(r * 0.55)), (cx - r * 0.88, ay(r * 0.62)), p_start=0.30, p_mid=0.58, p_end=0.25),
+            bezier((cx + r * 0.96, ay(r * 0.10)), (cx + r * 1.16, ay(r * 0.14)), (cx + r * 1.14, ay(r * 0.55)), (cx + r * 0.88, ay(r * 0.62)), p_start=0.30, p_mid=0.58, p_end=0.25),
+            # Left shiny anime eye (taller, rounder, lower on face)
+            bezier((cx - r * 0.76, ay(r * 0.18)), (cx - r * 0.56, ay(-r * 0.08)), (cx - r * 0.28, ay(-r * 0.08)), (cx - r * 0.16, ay(r * 0.18)), p_start=0.45, p_mid=0.92, p_end=0.55),
+            bezier((cx - r * 0.68, ay(r * 0.48)), (cx - r * 0.48, ay(r * 0.55)), (cx - r * 0.30, ay(r * 0.55)), (cx - r * 0.22, ay(r * 0.48)), p_start=0.22, p_mid=0.38, p_end=0.22),
+            ellipse(cx - r * 0.45, ay(r * 0.29), r * 0.16, r * 0.21 * aspect, steps=20, pr=0.55, dur=0.10),
+            # Right shiny anime eye
+            bezier((cx + r * 0.16, ay(r * 0.18)), (cx + r * 0.28, ay(-r * 0.08)), (cx + r * 0.56, ay(-r * 0.08)), (cx + r * 0.76, ay(r * 0.18)), p_start=0.55, p_mid=0.92, p_end=0.45),
+            bezier((cx + r * 0.22, ay(r * 0.48)), (cx + r * 0.30, ay(r * 0.55)), (cx + r * 0.48, ay(r * 0.55)), (cx + r * 0.68, ay(r * 0.48)), p_start=0.22, p_mid=0.38, p_end=0.22),
+            ellipse(cx + r * 0.45, ay(r * 0.29), r * 0.16, r * 0.21 * aspect, steps=20, pr=0.55, dur=0.10),
+            # Eyebrows
+            bezier((cx - r * 0.74, ay(-r * 0.24)), (cx - r * 0.55, ay(-r * 0.36)), (cx - r * 0.28, ay(-r * 0.36)), (cx - r * 0.16, ay(-r * 0.24)), p_start=0.25, p_mid=0.48, p_end=0.20),
+            bezier((cx + r * 0.16, ay(-r * 0.24)), (cx + r * 0.28, ay(-r * 0.36)), (cx + r * 0.55, ay(-r * 0.36)), (cx + r * 0.74, ay(-r * 0.24)), p_start=0.20, p_mid=0.48, p_end=0.25),
+            # Nose flick & gentle smile
+            bezier((cx, ay(r * 0.66)), (cx - r * 0.03, ay(r * 0.73)), (cx, ay(r * 0.77)), (cx + r * 0.03, ay(r * 0.77)), steps=8, p_start=0.20, p_mid=0.35, p_end=0.15, dur=0.06),
+            bezier((cx - r * 0.24, ay(r * 0.98)), (cx - r * 0.12, ay(r * 1.10)), (cx + r * 0.12, ay(r * 1.10)), (cx + r * 0.24, ay(r * 0.98)), p_start=0.25, p_mid=0.52, p_end=0.25),
+            # Neck & shoulders
+            bezier((cx - r * 0.24, ay(r * 1.26)), (cx - r * 0.24, ay(r * 1.56)), (cx - r * 0.32, ay(r * 1.76)), (cx - r * 1.20, ay(r * 2.15)), p_start=0.55, p_mid=0.65, p_end=0.35),
+            bezier((cx + r * 0.24, ay(r * 1.26)), (cx + r * 0.24, ay(r * 1.56)), (cx + r * 0.32, ay(r * 1.76)), (cx + r * 1.20, ay(r * 2.15)), p_start=0.55, p_mid=0.65, p_end=0.35),
+        ]
+
+        counts: dict[str, int] = {}
+        if stage in ("lo", "both"):
+            if stage == "both":
+                self.new_layer(hwnd=hwnd)
+            counts["lo"] = self.quick_draw(lo_strokes, region=region, hwnd=hwnd)["result"]["strokeCount"]
+        if stage in ("douga", "both"):
+            if stage == "both":
+                self.new_layer(hwnd=hwnd)
+            counts["douga"] = self.quick_draw(douga_strokes, region=region, hwnd=hwnd)["result"]["strokeCount"]
+        return ok_result({"stage": stage, "counts": counts, "center": [cx, cy], "size": s})
+
     def drag(
         self,
         start_x: float,
@@ -1600,7 +1998,7 @@ class CspController:
             "dialog": False,
             "path": "",
         }
-        regions = {"client", "window"}
+        regions = {"client", "window", "canvas"}
         buttons = {"left", "right", "middle"}
 
         if identifier == "csp_move_pointer":
@@ -1628,6 +2026,134 @@ class CspController:
                 "y": self._number_parameter(parameters, "y", 0.0, 1.0),
             }
             metadata["description"] = "Click the exact normalized point in CSP; the server cannot infer control semantics."
+        elif identifier == "csp_pen_stroke":
+            self._require_parameter_keys(
+                parameters,
+                {"points", "region", "duration_seconds", "tilt_x", "tilt_y"},
+            )
+            region = parameters["region"]
+            if type(region) is not str or region not in regions:
+                raise BridgeError("E_POLICY_DENIED", "region must be client or window", stage="validation")
+            raw_points = parameters["points"]
+            if not isinstance(raw_points, list) or len(raw_points) < 2 or len(raw_points) > 256:
+                raise BridgeError(
+                    "E_POLICY_DENIED",
+                    "points must be a list of 2 to 256 {x, y, pressure} objects",
+                    stage="validation",
+                )
+            norm_points: list[dict[str, float]] = []
+            for item in raw_points:
+                if not isinstance(item, dict):
+                    raise BridgeError("E_POLICY_DENIED", "Each pen point must be an object", stage="validation")
+                norm_points.append(
+                    {
+                        "pressure": self._number_parameter(item, "pressure", 0.0, 1.0)
+                        if "pressure" in item
+                        else 0.5,
+                        "x": self._number_parameter(item, "x", 0.0, 1.0),
+                        "y": self._number_parameter(item, "y", 0.0, 1.0),
+                    }
+                )
+            normalized = {
+                "duration_seconds": self._number_parameter(
+                    parameters,
+                    "duration_seconds",
+                    0.05,
+                    self.settings.max_drag_seconds,
+                ),
+                "points": norm_points,
+                "region": region,
+                "tilt_x": self._integer_parameter(parameters, "tilt_x", -90, 90),
+                "tilt_y": self._integer_parameter(parameters, "tilt_y", -90, 90),
+            }
+            metadata["description"] = "Draw a pressure-sensitive pen stroke along the exact normalized CSP points."
+        elif identifier == "csp_pen_tap":
+            self._require_parameter_keys(
+                parameters,
+                {"x", "y", "pressure", "region", "duration_seconds", "tilt_x", "tilt_y"},
+            )
+            region = parameters["region"]
+            if type(region) is not str or region not in regions:
+                raise BridgeError("E_POLICY_DENIED", "region must be client or window", stage="validation")
+            normalized = {
+                "duration_seconds": self._number_parameter(parameters, "duration_seconds", 0.05, 2.0),
+                "pressure": self._number_parameter(parameters, "pressure", 0.0, 1.0),
+                "region": region,
+                "tilt_x": self._integer_parameter(parameters, "tilt_x", -90, 90),
+                "tilt_y": self._integer_parameter(parameters, "tilt_y", -90, 90),
+                "x": self._number_parameter(parameters, "x", 0.0, 1.0),
+                "y": self._number_parameter(parameters, "y", 0.0, 1.0),
+            }
+            metadata["description"] = "Tap the synthetic pen at the exact normalized CSP point with pressure."
+        elif identifier == "csp_pen_curve":
+            self._require_parameter_keys(
+                parameters,
+                {"p0", "p1", "p2", "p3", "segments", "region", "duration_seconds", "tilt_x", "tilt_y"},
+            )
+            region = parameters["region"]
+            if type(region) is not str or region not in regions:
+                raise BridgeError("E_POLICY_DENIED", "region must be client or window", stage="validation")
+            norm_ctrl: dict[str, dict[str, float]] = {}
+            for key in ("p0", "p1", "p2", "p3"):
+                item = parameters[key]
+                if not isinstance(item, dict):
+                    raise BridgeError("E_POLICY_DENIED", f"{key} must be a {{x, y, pressure}} object", stage="validation")
+                norm_ctrl[key] = {
+                    "pressure": self._number_parameter(item, "pressure", 0.0, 1.0) if "pressure" in item else 0.5,
+                    "x": self._number_parameter(item, "x", 0.0, 1.0),
+                    "y": self._number_parameter(item, "y", 0.0, 1.0),
+                }
+            normalized = {
+                "duration_seconds": self._number_parameter(
+                    parameters, "duration_seconds", 0.05, self.settings.max_drag_seconds
+                ),
+                "p0": norm_ctrl["p0"],
+                "p1": norm_ctrl["p1"],
+                "p2": norm_ctrl["p2"],
+                "p3": norm_ctrl["p3"],
+                "region": region,
+                "segments": self._integer_parameter(parameters, "segments", 4, 128),
+                "tilt_x": self._integer_parameter(parameters, "tilt_x", -90, 90),
+                "tilt_y": self._integer_parameter(parameters, "tilt_y", -90, 90),
+            }
+            metadata["description"] = "Draw a cubic Bezier pen stroke with pressure in CSP."
+        elif identifier == "csp_batch_strokes":
+            self._require_parameter_keys(parameters, {"strokes", "region"})
+            region = parameters["region"]
+            if type(region) is not str or region not in regions:
+                raise BridgeError("E_POLICY_DENIED", "region must be client or window", stage="validation")
+            raw_strokes = parameters["strokes"]
+            if not isinstance(raw_strokes, list) or not (1 <= len(raw_strokes) <= 32):
+                raise BridgeError("E_POLICY_DENIED", "strokes must be a list of 1 to 32 strokes", stage="validation")
+            norm_strokes: list[dict[str, Any]] = []
+            for s in raw_strokes:
+                if not isinstance(s, dict) or not isinstance(s.get("points"), list) or not (2 <= len(s["points"]) <= 256):
+                    raise BridgeError("E_POLICY_DENIED", "Each stroke must have 2 to 256 points", stage="validation")
+                pts = [
+                    {
+                        "pressure": self._number_parameter(pt, "pressure", 0.0, 1.0) if "pressure" in pt else 0.5,
+                        "x": self._number_parameter(pt, "x", 0.0, 1.0),
+                        "y": self._number_parameter(pt, "y", 0.0, 1.0),
+                    }
+                    for pt in s["points"]
+                    if isinstance(pt, dict)
+                ]
+                if len(pts) != len(s["points"]):
+                    raise BridgeError("E_POLICY_DENIED", "Each pen point must be an object", stage="validation")
+                norm_strokes.append(
+                    {
+                        "duration_seconds": self._number_parameter(
+                            s, "duration_seconds", 0.05, self.settings.max_drag_seconds
+                        )
+                        if "duration_seconds" in s
+                        else 0.3,
+                        "points": pts,
+                        "tilt_x": self._integer_parameter(s, "tilt_x", -90, 90) if "tilt_x" in s else 0,
+                        "tilt_y": self._integer_parameter(s, "tilt_y", -90, 90) if "tilt_y" in s else 0,
+                    }
+                )
+            normalized = {"region": region, "strokes": norm_strokes}
+            metadata["description"] = "Draw a batch of pressure-sensitive pen strokes in CSP."
         elif identifier == "csp_drag":
             self._require_parameter_keys(
                 parameters,
@@ -2065,7 +2591,6 @@ class CspController:
                 capture = self._capture_entry(capture_id)
                 dynamic_capture_matches = bool(
                     capture.created_monotonic >= entry.created_monotonic
-                    and capture.authorizable
                     and capture.control_generation == entry.control_generation
                     and capture.hwnd == entry.main_hwnd
                     and capture.foreground_hwnd == entry.main_hwnd

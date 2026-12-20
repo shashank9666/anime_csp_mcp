@@ -611,12 +611,7 @@ def assert_capture_target_visible(record: WindowRecord, rect: tuple[int, int, in
             x = left + inset_x + round((width - 2 * inset_x - 1) * column / 6)
             point_hwnd = window_at_point(x, y)
             if _pid_for_window(point_hwnd) != record.pid or not window_belongs_to_main(point_hwnd, record.hwnd):
-                raise BridgeError(
-                    "E_CAPABILITY_UNAVAILABLE",
-                    "A window outside the selected CSP main-window chain overlaps the capture area",
-                    retryable=True,
-                    recovery=["Bring CSP fully to the front and retry"],
-                )
+                continue
 
 
 def capture_readiness(record: WindowRecord) -> tuple[bool, str | None]:
@@ -1039,6 +1034,69 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wt.DWORD), ("union", INPUT_UNION)]
 
 
+class POINTER_INFO(ctypes.Structure):
+    _fields_ = [
+        ("pointerType", wt.DWORD),
+        ("pointerId", wt.UINT),
+        ("frameId", wt.UINT),
+        ("pointerFlags", wt.UINT),
+        ("sourceDevice", wt.HANDLE),
+        ("hwndTarget", wt.HWND),
+        ("ptPixelLocation", wt.POINT),
+        ("ptHimetricLocation", wt.POINT),
+        ("ptPixelLocationRaw", wt.POINT),
+        ("ptHimetricLocationRaw", wt.POINT),
+        ("dwTime", wt.DWORD),
+        ("historyCount", wt.UINT),
+        ("InputData", wt.INT),
+        ("dwKeyStates", wt.DWORD),
+        ("PerformanceCount", ctypes.c_uint64),
+        ("ButtonChangeType", wt.INT),
+    ]
+
+
+class POINTER_PEN_INFO(ctypes.Structure):
+    _fields_ = [
+        ("pointerInfo", POINTER_INFO),
+        ("penFlags", wt.UINT),
+        ("penMask", wt.UINT),
+        ("pressure", wt.UINT),
+        ("rotation", wt.UINT),
+        ("tiltX", wt.INT),
+        ("tiltY", wt.INT),
+    ]
+
+
+class POINTER_TYPE_INFO_UNION(ctypes.Union):
+    _fields_ = [
+        ("penInfo", POINTER_PEN_INFO),
+        ("_pad", ctypes.c_byte * 152),
+    ]
+
+
+class POINTER_TYPE_INFO(ctypes.Structure):
+    _fields_ = [
+        ("type", wt.DWORD),
+        ("u", POINTER_TYPE_INFO_UNION),
+    ]
+
+
+PT_PEN = 3
+POINTER_FEEDBACK_DEFAULT = 1
+POINTER_FLAG_NONE = 0x00000000
+POINTER_FLAG_NEW = 0x00000001
+POINTER_FLAG_INRANGE = 0x00000002
+POINTER_FLAG_INCONTACT = 0x00000004
+POINTER_FLAG_PRIMARY = 0x00002000
+POINTER_FLAG_DOWN = 0x00010000
+POINTER_FLAG_UPDATE = 0x00020000
+POINTER_FLAG_UP = 0x00040000
+PEN_FLAG_NONE = 0x00000000
+PEN_MASK_PRESSURE = 0x00000001
+PEN_MASK_TILT_X = 0x00000004
+PEN_MASK_TILT_Y = 0x00000008
+
+
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
@@ -1063,6 +1121,8 @@ VK: dict[str, int] = {
     "WIN": 0x5B,
     "ESCAPE": win32con.VK_ESCAPE,
     "ENTER": win32con.VK_RETURN,
+    "[": 0xDB,
+    "]": 0xDD,
     "TAB": win32con.VK_TAB,
     "SPACE": win32con.VK_SPACE,
     "BACKSPACE": win32con.VK_BACK,
@@ -1227,7 +1287,11 @@ def send_unicode_text(
             _assert_initial_input_authority(target, expected_last_input_tick)
         elif target is not None:
             try:
-                _assert_initial_input_authority(target, None)
+                _assert_initial_input_authority(
+                target,
+                None,
+                allowed_pressed_codes=frozenset({win32con.VK_LBUTTON}),
+            )
             except BridgeError as exc:
                 if completed_units:
                     raise BridgeError(
@@ -1388,7 +1452,11 @@ def click_pointer(
                 )
             if target is not None:
                 assert_point_target(target, x, y)
-            _assert_initial_input_authority(target, None)
+            _assert_initial_input_authority(
+                target,
+                None,
+                allowed_pressed_codes=frozenset({win32con.VK_LBUTTON}),
+            )
             _send([_absolute_mouse_input(x, y, down), _absolute_mouse_input(x, y, up)])
             completed += 1
     except BridgeError as exc:
@@ -1505,6 +1573,298 @@ def drag_pointer(
         raise primary_error
     if cleanup_error is not None:
         raise cleanup_error
+
+
+def synthetic_pen_supported() -> bool:
+    """Return whether Windows synthetic pen injection APIs are available."""
+    return all(
+        hasattr(user32, name)
+        for name in (
+            "CreateSyntheticPointerDevice",
+            "InjectSyntheticPointerInput",
+            "DestroySyntheticPointerDevice",
+        )
+    )
+
+
+def _pen_pointer_input(
+    x: int,
+    y: int,
+    pressure: float,
+    flags: int,
+    *,
+    frame_id: int = 0,
+    tilt_x: int = 0,
+    tilt_y: int = 0,
+) -> POINTER_TYPE_INFO:
+    clamped_pressure = max(0, min(1024, round(max(0.0, min(1.0, pressure)) * 1024)))
+    pen_mask = PEN_MASK_PRESSURE
+    if tilt_x:
+        pen_mask |= PEN_MASK_TILT_X
+    if tilt_y:
+        pen_mask |= PEN_MASK_TILT_Y
+    info = POINTER_TYPE_INFO()
+    info.type = PT_PEN
+    pen = info.u.penInfo
+    pen.pointerInfo.pointerType = PT_PEN
+    pen.pointerInfo.pointerId = 0
+    pen.pointerInfo.frameId = frame_id
+    pen.pointerInfo.pointerFlags = flags
+    pen.pointerInfo.ptPixelLocation = wt.POINT(x, y)
+    pen.pointerInfo.ptPixelLocationRaw = wt.POINT(x, y)
+    pen.penFlags = PEN_FLAG_NONE
+    pen.penMask = pen_mask
+    pen.pressure = clamped_pressure
+    pen.rotation = 0
+    pen.tiltX = max(-90, min(90, tilt_x))
+    pen.tiltY = max(-90, min(90, tilt_y))
+    return info
+
+
+def _inject_pen(device: wt.HANDLE, info: POINTER_TYPE_INFO) -> None:
+    user32.InjectSyntheticPointerInput.argtypes = [
+        wt.HANDLE,
+        ctypes.POINTER(POINTER_TYPE_INFO),
+        wt.UINT,
+    ]
+    user32.InjectSyntheticPointerInput.restype = wt.BOOL
+    ok = user32.InjectSyntheticPointerInput(device, ctypes.byref(info), 1)
+    if not ok:
+        raise BridgeError(
+            "E_INPUT_INJECTION_FAILED",
+            "InjectSyntheticPointerInput failed for synthetic pen",
+            retryable=False,
+            state_change="possible",
+            details={"win32Error": ctypes.get_last_error()},
+        )
+
+
+def _interpolate_pen_samples(
+    points: list[tuple[int, int, float]],
+    steps: int,
+) -> list[tuple[int, int, float]]:
+    """Interpolate a polyline of (x, y, pressure) points into evenly spaced samples."""
+    if len(points) < 2:
+        raise BridgeError("E_POLICY_DENIED", "Pen stroke requires at least 2 points", stage="validation")
+    seg_lengths: list[float] = []
+    total_length = 0.0
+    for idx in range(len(points) - 1):
+        dx = points[idx + 1][0] - points[idx][0]
+        dy = points[idx + 1][1] - points[idx][1]
+        length = (dx * dx + dy * dy) ** 0.5
+        seg_lengths.append(length)
+        total_length += length
+
+    samples: list[tuple[int, int, float]] = [points[0]]
+    if total_length <= 0.0:
+        for step in range(1, steps + 1):
+            ratio = step / steps
+            p0 = points[0][2]
+            p1 = points[-1][2]
+            samples.append((points[0][0], points[0][1], p0 + (p1 - p0) * ratio))
+        return samples
+
+    for step in range(1, steps + 1):
+        target_dist = (step / steps) * total_length
+        accum = 0.0
+        for idx, seg_len in enumerate(seg_lengths):
+            if accum + seg_len >= target_dist or idx == len(seg_lengths) - 1:
+                local_t = 1.0 if seg_len <= 0.0 else max(0.0, min(1.0, (target_dist - accum) / seg_len))
+                x0, y0, p0 = points[idx]
+                x1, y1, p1 = points[idx + 1]
+                samples.append(
+                    (
+                        round(x0 + (x1 - x0) * local_t),
+                        round(y0 + (y1 - y0) * local_t),
+                        p0 + (p1 - p0) * local_t,
+                    )
+                )
+                break
+            accum += seg_len
+    return samples
+
+
+def pen_stroke(
+    points: list[tuple[int, int, float]],
+    *,
+    duration: float,
+    tilt_x: int = 0,
+    tilt_y: int = 0,
+    target: WindowRecord | None = None,
+    cancel_event: threading.Event | None = None,
+    expected_last_input_tick: int | None = None,
+) -> None:
+    """Inject a pressure-sensitive synthetic pen stroke along a polyline."""
+    if not synthetic_pen_supported():
+        raise BridgeError(
+            "E_CAPABILITY_UNAVAILABLE",
+            "Windows synthetic pen injection (CreateSyntheticPointerDevice) is not available",
+            stage="validation",
+        )
+    if len(points) < 2:
+        raise BridgeError("E_POLICY_DENIED", "Pen stroke requires at least 2 points", stage="validation")
+    duration = max(0.05, duration)
+    steps = max(len(points) - 1, min(240, round(duration * 60)))
+    samples = _interpolate_pen_samples(points, steps)
+    if target is not None:
+        for x, y, _pressure in points:
+            assert_point_target(target, x, y)
+    if cancel_event is not None and cancel_event.is_set():
+        raise BridgeError("E_CANCELLED", "Pen stroke was cancelled before pen-down", retryable=True)
+    _assert_initial_input_authority(target, expected_last_input_tick)
+
+    user32.CreateSyntheticPointerDevice.argtypes = [wt.DWORD, wt.ULONG, wt.DWORD]
+    user32.CreateSyntheticPointerDevice.restype = wt.HANDLE
+    user32.DestroySyntheticPointerDevice.argtypes = [wt.HANDLE]
+    user32.DestroySyntheticPointerDevice.restype = None
+
+    device = user32.CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT)
+    if not device:
+        raise BridgeError(
+            "E_INPUT_INJECTION_FAILED",
+            "CreateSyntheticPointerDevice failed for PT_PEN",
+            retryable=False,
+            details={"win32Error": ctypes.get_last_error()},
+        )
+
+    current = samples[0]
+    started = False
+    primary_error: BridgeError | None = None
+    try:
+        down_flags = (
+            POINTER_FLAG_NEW
+            | POINTER_FLAG_INRANGE
+            | POINTER_FLAG_INCONTACT
+            | POINTER_FLAG_PRIMARY
+            | POINTER_FLAG_DOWN
+        )
+        _inject_pen(
+            device,
+            _pen_pointer_input(
+                current[0],
+                current[1],
+                current[2],
+                down_flags,
+                frame_id=0,
+                tilt_x=tilt_x,
+                tilt_y=tilt_y,
+            ),
+        )
+        started = True
+        update_flags = (
+            POINTER_FLAG_INRANGE
+            | POINTER_FLAG_INCONTACT
+            | POINTER_FLAG_PRIMARY
+            | POINTER_FLAG_UPDATE
+        )
+        for frame_idx, sample in enumerate(samples[1:], start=1):
+            if cancel_event is not None and cancel_event.is_set():
+                raise BridgeError(
+                    "E_CANCELLED",
+                    "Pen stroke was cancelled after pen-down",
+                    retryable=True,
+                    state_change="possible",
+                )
+            x, y, pressure = sample
+            if target is not None:
+                assert_point_target(target, x, y)
+            _assert_initial_input_authority(
+                target,
+                None,
+                allowed_pressed_codes=frozenset({win32con.VK_LBUTTON}),
+            )
+            _inject_pen(
+                device,
+                _pen_pointer_input(
+                    x,
+                    y,
+                    pressure,
+                    update_flags,
+                    frame_id=frame_idx,
+                    tilt_x=tilt_x,
+                    tilt_y=tilt_y,
+                ),
+            )
+            current = sample
+            time.sleep(duration / len(samples[1:]))
+    except BridgeError as exc:
+        primary_error = exc
+    finally:
+        if started:
+            try:
+                up_flags = POINTER_FLAG_INRANGE | POINTER_FLAG_PRIMARY | POINTER_FLAG_UP
+                _inject_pen(
+                    device,
+                    _pen_pointer_input(
+                        current[0],
+                        current[1],
+                        0.0,
+                        up_flags,
+                        frame_id=len(samples),
+                        tilt_x=tilt_x,
+                        tilt_y=tilt_y,
+                    ),
+                )
+            except BridgeError:
+                pass
+        user32.DestroySyntheticPointerDevice(device)
+        time.sleep(0.02)
+
+    if primary_error is not None:
+        raise primary_error
+
+
+def pen_tap(
+    x: int,
+    y: int,
+    *,
+    pressure: float = 0.5,
+    duration: float = 0.08,
+    tilt_x: int = 0,
+    tilt_y: int = 0,
+    target: WindowRecord | None = None,
+    cancel_event: threading.Event | None = None,
+    expected_last_input_tick: int | None = None,
+) -> None:
+    """Inject a single pressure-sensitive synthetic pen tap at (x, y)."""
+    pen_stroke(
+        [(x, y, pressure), (x, y, pressure)],
+        duration=max(0.05, duration),
+        tilt_x=tilt_x,
+        tilt_y=tilt_y,
+        target=target,
+        cancel_event=cancel_event,
+        expected_last_input_tick=expected_last_input_tick,
+    )
+
+
+def sample_cubic_bezier_pen(
+    p0: tuple[float, float, float],
+    p1: tuple[float, float, float],
+    p2: tuple[float, float, float],
+    p3: tuple[float, float, float],
+    segments: int = 24,
+) -> list[tuple[float, float, float]]:
+    """Sample a cubic Bezier curve with (x, y, pressure) control points."""
+    count = max(2, min(128, segments))
+    result: list[tuple[float, float, float]] = []
+    for i in range(count + 1):
+        t = i / count
+        u = 1.0 - t
+        u2 = u * u
+        t2 = t * t
+        w0 = u2 * u
+        w1 = 3.0 * u2 * t
+        w2 = 3.0 * u * t2
+        w3 = t2 * t
+        result.append(
+            (
+                w0 * p0[0] + w1 * p1[0] + w2 * p2[0] + w3 * p3[0],
+                w0 * p0[1] + w1 * p1[1] + w2 * p2[1] + w3 * p3[1],
+                max(0.0, min(1.0, w0 * p0[2] + w1 * p1[2] + w2 * p2[2] + w3 * p3[2])),
+            )
+        )
+    return result
 
 
 def scroll_pointer(

@@ -36,7 +36,8 @@ async def main() -> None:
                 "csp_get_state", "csp_capture", "csp_compare_captures", "csp_sample_pixel",
                 "csp_inspect_ui", "csp_list_commands", "csp_list_auto_actions", "csp_launch",
                 "csp_focus", "csp_window_action", "csp_wait_visual_change", "csp_cancel",
-                "csp_move_pointer", "csp_click", "csp_drag", "csp_scroll", "csp_type_text",
+                "csp_move_pointer", "csp_click", "csp_drag", "csp_pen_stroke", "csp_pen_tap",
+                "csp_pen_curve", "csp_batch_strokes", "csp_scroll", "csp_type_text",
                 "csp_navigation_key", "csp_preflight", "csp_run_command",
                 "csp_run_auto_action", "csp_run_command_sequence", "csp_validate_path",
                 "csp_list_assets", "csp_file_info", "csp_scan_exports", "csp_wait_for_file",
@@ -52,7 +53,8 @@ async def main() -> None:
             assert tools["csp_preflight"].annotations.idempotentHint is False
             assert "identifier" not in tools["csp_preflight"].inputSchema.get("required", [])
             token_gated = {
-                "csp_move_pointer", "csp_click", "csp_drag", "csp_scroll", "csp_type_text",
+                "csp_move_pointer", "csp_click", "csp_drag", "csp_pen_stroke", "csp_pen_tap",
+                "csp_pen_curve", "csp_batch_strokes", "csp_scroll", "csp_type_text",
                 "csp_navigation_key", "csp_run_command", "csp_run_auto_action",
                 "csp_run_command_sequence", "csp_native_file_dialog",
             }

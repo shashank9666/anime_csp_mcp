@@ -77,3 +77,25 @@ Always follow this loop:
 - **No `Ctrl+S`**: The production policy blocks `Ctrl+S` and file-I/O Auto Actions. Always use the configured `Working`/`Exports` roots and `csp_native_file_dialog`.
 - **Dialog Lock**: Any visible `#32770` dialog invalidates normal screenshot inputs. Handle it exclusively with `csp_native_file_dialog` or `csp_cancel`.
 - **Coordinate Precision**: Always derive normalized `(x, y)` coordinates from the most recent `csp_capture` image.
+
+## Drawing References & Pressure-Sensitive Workflow
+
+When drawing characters, poses, or anatomy in Clip Studio Paint, use the direct pressure-sensitive tools (`csp_set_canvas_bounds` + `csp_quick_draw` with `region="canvas"`, `csp_pen_stroke`, `csp_pen_curve`, `csp_pen_tap`) and refer to these local guides as needed:
+
+- **Quick Guide & Pressure Cheat Sheet**: `docs/ANIME_DRAWING_REFERENCE.md` (head/face construction, shiny eyes, expressions, proportions, hands/feet, poses, shading, and `PT_PEN` pressure ranges).
+- **Full Pose & Anatomy Reference**: `docs/references/draw_amazing_manga_characters.md` (extracted 226-page reference book).
+- **Real Studio Pipeline**: `docs/ANIME_STUDIO_PIPELINE.md` (Otsu Animation Pre-production → Layout (LO) → Enshutsu → Sakkan → Douga → Compositing).
+
+## Brush, Size, Opacity & Color Settings (per Stage)
+
+Use `csp_quick_shortcut` with CSP's default shortcuts (`[` / `]` = decrease/increase brush size, `1`–`0` = opacity 10%–100%, `X` = swap main/sub color) before drawing each layer:
+
+| Stage | Layer | Tool / Brush | Size | Opacity | Color | Pressure (`PT_PEN`) |
+|---|---|---|---|---|---|---|
+| **1. Layout (LO)** | New layer (`csp_new_layer`) | Pencil / Rough pen | `2–4 px` | `30–50%` | Light blue or gray | `0.14 – 0.25` |
+| **2. Douga (Line Art)** | New layer (`csp_new_layer`) | G-pen / Mapping pen | `3–5 px` | `100%` | Black / dark brown | `0.25 – 0.92` (tapered) |
+| **3. Flat Color** | Layer below Douga | Fill (`G`) / Round brush | `20–40 px` | `100%` | Base palette | `0.60 – 0.85` |
+| **4. Cel Shading** | New clipped layer | G-pen / Watercolor | `10–25 px` | `60–100%` | Cool/warm shadow | `0.30 – 0.70` |
+| **5. Highlights** | Top layer | G-pen / `csp_pen_tap` | `2–6 px` | `100%` | White / pale tint | `0.40 – 0.85` |
+
+> **Tip**: Avoid calling `csp_select_tool('pen')` repeatedly—in CSP, pressing `P` cycles through the Pen/Pencil/Sketch tool group (which can land on Chalk or a thick brush). Select your intended brush once or click its sub-tool slot explicitly.

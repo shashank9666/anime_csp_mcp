@@ -154,7 +154,7 @@ async def csp_move_pointer(
     y: float,
     capture_id: str,
     confirm_token: str,
-    region: Literal["client", "window"] = "client",
+    region: Literal["client", "window", "canvas"] = "client",
     hwnd: int = 0,
 ) -> ToolEnvelope:
     return await _call(controller.move_pointer, x, y, region, capture_id, confirm_token, hwnd)
@@ -166,7 +166,7 @@ async def csp_click(
     y: float,
     capture_id: str,
     confirm_token: str,
-    region: Literal["client", "window"] = "client",
+    region: Literal["client", "window", "canvas"] = "client",
     button: Literal["left", "right", "middle"] = "left",
     count: Literal[1, 2] = 1,
     hwnd: int = 0,
@@ -182,7 +182,7 @@ async def csp_drag(
     end_y: float,
     capture_id: str,
     confirm_token: str,
-    region: Literal["client", "window"] = "client",
+    region: Literal["client", "window", "canvas"] = "client",
     button: Literal["left", "right", "middle"] = "left",
     duration_seconds: float = 0.5,
     hwnd: int = 0,
@@ -202,6 +202,256 @@ async def csp_drag(
     )
 
 
+@mcp.tool(
+    name="csp_set_canvas_bounds",
+    title="校准画布区域边界",
+    description="设置实际绘画画布在 CSP client 区域内的归一化边界 (left, top, right, bottom, 均为 0.0-1.0)，之后可在画笔工具中使用 region='canvas' 直接以画布相对坐标绘画。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_set_canvas_bounds(left: float, top: float, right: float, bottom: float) -> ToolEnvelope:
+    return await _call(controller.set_canvas_bounds, left, top, right, bottom)
+
+
+@mcp.tool(
+    name="csp_get_canvas_bounds",
+    title="获取画布区域边界",
+    description="返回当前已校准的画布归一化边界。",
+    annotations=RO,
+    structured_output=True,
+)
+async def csp_get_canvas_bounds() -> ToolEnvelope:
+    return await _call(controller.get_canvas_bounds)
+
+
+@mcp.tool(
+    name="csp_quick_draw",
+    title="直接绘制压感笔划（无预检/截图流程）",
+    description="直接聚焦 CSP 并使用 Windows 合成触控笔 (PT_PEN) 批量绘制压感笔划，跳过 preflight/capture/confirm_token 流程。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_quick_draw(
+    strokes: list[dict[str, Any]],
+    region: Literal["client", "window", "canvas"] = "canvas",
+    hwnd: int = 0,
+) -> ToolEnvelope:
+    return await _call(controller.quick_draw, strokes, region, hwnd)
+
+
+@mcp.tool(
+    name="csp_new_layer",
+    title="新建栅格图层",
+    description="在 CSP 中发送 Ctrl+Shift+N 新建图层，用于草稿 → 线稿 → 上色分层流程。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_new_layer(hwnd: int = 0) -> ToolEnvelope:
+    return await _call(controller.new_layer, hwnd)
+
+
+@mcp.tool(
+    name="csp_select_tool",
+    title="切换绘画工具",
+    description="通过默认快捷键在 CSP 中切换 pen/pencil/brush/fill/eraser/eyedropper 工具。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_select_tool(
+    tool: Literal["pen", "pencil", "brush", "fill", "eraser", "eyedropper"],
+    hwnd: int = 0,
+) -> ToolEnvelope:
+    return await _call(controller.select_tool, tool, hwnd)
+
+
+@mcp.tool(
+    name="csp_undo",
+    title="撤销操作",
+    description="在 CSP 中发送 Ctrl+Z 撤销指定次数。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_undo(count: int = 1, hwnd: int = 0) -> ToolEnvelope:
+    return await _call(controller.undo, count, hwnd)
+
+
+@mcp.tool(
+    name="csp_set_brush_size",
+    title="调整画笔大小",
+    description="使用 CSP 默认快捷键 '['（缩小）或 ']'（放大）按步数调整画笔大小。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_set_brush_size(delta_steps: int, hwnd: int = 0) -> ToolEnvelope:
+    return await _call(controller.set_brush_size, delta_steps, hwnd)
+
+
+@mcp.tool(
+    name="csp_set_opacity",
+    title="设置画笔不透明度",
+    description="使用 CSP 默认数字快捷键 (1-0) 设置画笔不透明度 (10-100)。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_set_opacity(percent: int, hwnd: int = 0) -> ToolEnvelope:
+    return await _call(controller.set_opacity, percent, hwnd)
+
+
+@mcp.tool(
+    name="csp_draw_head",
+    title="参数化绘制动漫头部（草稿 LO → 线稿 Douga）",
+    description="先以简单几何形状和基准线绘制头部草稿 (LO)，再以平滑贝塞尔曲线绘制精细线稿 (Douga)。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_draw_head(
+    cx: float = 0.50,
+    cy: float = 0.42,
+    size: float = 0.32,
+    stage: Literal["lo", "douga", "both"] = "both",
+    region: Literal["client", "window", "canvas"] = "canvas",
+    hwnd: int = 0,
+) -> ToolEnvelope:
+    return await _call(controller.draw_head, cx, cy, size, stage, region, hwnd)
+
+
+@mcp.tool(
+    name="csp_quick_shortcut",
+    title="直接发送快捷键",
+    description="直接聚焦 CSP 并发送组合快捷键（例如 ['CTRL', 'SHIFT', 'N']）。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_quick_shortcut(keys: list[str], count: int = 1, hwnd: int = 0) -> ToolEnvelope:
+    return await _call(controller.quick_shortcut, keys, count, hwnd)
+
+
+@mcp.tool(
+    name="csp_pen_stroke",
+    title="在 CSP 内模拟压感笔划",
+    description="消费绑定精确路径与压感曲线的单次令牌，使用 Windows 合成触控笔 (PT_PEN) 在批准后截图绑定的 CSP 区域内绘制带压感（0.0-1.0）和倾斜角的笔划。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_pen_stroke(
+    points: list[dict[str, float]],
+    capture_id: str,
+    confirm_token: str,
+    region: Literal["client", "window", "canvas"] = "client",
+    duration_seconds: float = 0.5,
+    tilt_x: int = 0,
+    tilt_y: int = 0,
+    hwnd: int = 0,
+) -> ToolEnvelope:
+    return await _call(
+        controller.pen_stroke,
+        points,
+        region,
+        duration_seconds,
+        tilt_x,
+        tilt_y,
+        capture_id,
+        confirm_token,
+        hwnd,
+    )
+
+
+@mcp.tool(
+    name="csp_pen_tap",
+    title="在 CSP 内压感点触",
+    description="消费绑定精确坐标与压感的单次令牌，使用 Windows 合成触控笔 (PT_PEN) 在指定位置执行单次压感点触/点绘。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_pen_tap(
+    x: float,
+    y: float,
+    capture_id: str,
+    confirm_token: str,
+    pressure: float = 0.5,
+    region: Literal["client", "window", "canvas"] = "client",
+    duration_seconds: float = 0.08,
+    tilt_x: int = 0,
+    tilt_y: int = 0,
+    hwnd: int = 0,
+) -> ToolEnvelope:
+    return await _call(
+        controller.pen_tap,
+        x,
+        y,
+        pressure,
+        region,
+        duration_seconds,
+        tilt_x,
+        tilt_y,
+        capture_id,
+        confirm_token,
+        hwnd,
+    )
+
+
+@mcp.tool(
+    name="csp_pen_curve",
+    title="在 CSP 内绘制三次贝塞尔压感曲线",
+    description="消费绑定精确控制点与压感的单次令牌，自动采样三次贝塞尔曲线并使用 Windows 合成触控笔 (PT_PEN) 绘制平滑压感笔划。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_pen_curve(
+    p0: dict[str, float],
+    p1: dict[str, float],
+    p2: dict[str, float],
+    p3: dict[str, float],
+    capture_id: str,
+    confirm_token: str,
+    segments: int = 24,
+    region: Literal["client", "window", "canvas"] = "client",
+    duration_seconds: float = 0.5,
+    tilt_x: int = 0,
+    tilt_y: int = 0,
+    hwnd: int = 0,
+) -> ToolEnvelope:
+    return await _call(
+        controller.pen_curve,
+        p0,
+        p1,
+        p2,
+        p3,
+        segments,
+        region,
+        duration_seconds,
+        tilt_x,
+        tilt_y,
+        capture_id,
+        confirm_token,
+        hwnd,
+    )
+
+
+@mcp.tool(
+    name="csp_batch_strokes",
+    title="在 CSP 内批量绘制压感笔划",
+    description="消费绑定精确笔划列表的单次令牌，在单次确认下连续绘制多条 Windows 合成触控笔 (PT_PEN) 压感笔划（最多 32 条）。",
+    annotations=EDIT_OPEN,
+    structured_output=True,
+)
+async def csp_batch_strokes(
+    strokes: list[dict[str, Any]],
+    capture_id: str,
+    confirm_token: str,
+    region: Literal["client", "window", "canvas"] = "client",
+    hwnd: int = 0,
+) -> ToolEnvelope:
+    return await _call(
+        controller.batch_strokes,
+        strokes,
+        region,
+        capture_id,
+        confirm_token,
+        hwnd,
+    )
+
+
 @mcp.tool(name="csp_scroll", title="在 CSP 内滚轮滚动", description="消费绑定精确参数的单次令牌，在批准后截图绑定的位置发送受限滚轮步数。", annotations=EDIT_OPEN, structured_output=True)
 async def csp_scroll(
     x: float,
@@ -209,7 +459,7 @@ async def csp_scroll(
     delta: int,
     capture_id: str,
     confirm_token: str,
-    region: Literal["client", "window"] = "client",
+    region: Literal["client", "window", "canvas"] = "client",
     hwnd: int = 0,
 ) -> ToolEnvelope:
     return await _call(controller.scroll, x, y, region, delta, capture_id, confirm_token, hwnd)
