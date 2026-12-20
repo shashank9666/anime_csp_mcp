@@ -12,7 +12,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$ExpectedVersion = '5.1.2.0'
+$ExpectedVersion = '5.0.4.0'
 $ExpectedPublisher = 'CELSYS'
 $ExpectedDpi = 120
 $ExpectedLocale = 'zh-CN'
