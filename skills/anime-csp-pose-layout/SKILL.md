@@ -5,6 +5,8 @@ description: Block anime character gesture, anatomy, camera, contact and perspec
 
 # Anime pose and layout
 
+When the pose is unfamiliar, ambiguous, or already drawn but inaccurate, start with the pose card from `$anime-csp-pose-analysis` before blocking. Resolve hand contact and head shape before sending the rough to cleanup.
+
 Use the approved board and one shared layout for character and background. Mark fixed supports and the movement path separately. Check the full interaction as one unit: for a bag slide, draw the pelvis and bench contact, wrist and grip, and the newly open seat, then compare before and after on the same layout. For moving shots, keep those fixed landmarks in each key rather than restaging them.
 
 **Produce:** a thumbnail and construction layer, not a finished outline. Mark the action line, skull, ribcage, pelvis, limb joints, support surface and overlaps.

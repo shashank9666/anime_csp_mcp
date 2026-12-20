@@ -20,6 +20,7 @@ Use [Anime production and Makoto Shinkai art direction](docs/ANIME_PRODUCTION_SH
 ## Choose the smallest art skill for the pass
 
 - No clear reference or pose direction: `$anime-csp-art-direction`, then `$anime-csp-pose-layout`.
+- Diagnose or compare poses before drawing: `$anime-csp-pose-analysis`. Use its hand, head-shape, and support checks before cleanup.
 - Pose, framing, foreshortening, or support contacts: `$anime-csp-pose-layout`.
 - Face angle, expression, eyes, or hair masses: `$anime-csp-face-hair`.
 - Uniform, folds, hands, or costume overlaps: `$anime-csp-clothing-hands`.
