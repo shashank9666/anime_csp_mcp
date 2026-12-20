@@ -5,6 +5,8 @@ description: Color approved anime linework with flat fills and directional hard-
 
 # Anime cel color
 
+Start by judging the figure against the intended shot background at thumbnail size; don't pick skin or clothing values on a blank canvas alone. Separate the hand, face, and story prop from nearby background values, even in a deliberately low-contrast shot. Keep light and weather effects removable. If they pull attention away from the action, turn them off and fix the underlying value design first.
+
 **Produce:** a nondestructive color pass beneath ink, with the source still recoverable. State whether marks were painted live or whether separately prepared color layers were imported. Honor “CSP only”; do not silently switch to external masks or generated art.
 
 1. Choose a palette with distinct light/mid/dark roles and one light direction. Test the flat skin, hair and cloth with ink at thumbnail scale. Keep each material on an independent layer or group if the artist may revise it.

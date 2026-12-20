@@ -5,6 +5,8 @@ description: Turn an anime scene prompt into a concrete shot brief for Clip Stud
 
 # Anime art direction
 
+Start with the main anime-csp-mcp skill's production guide when available. For a reference-free scene, the shot card is not the first artwork: make a provisional design study and a value thumbnail in the requested medium. Pick the best thumbnail for the story beat; use it as the reference through layout and color. Lock identity landmarks before repeating the same character across cuts. A hand changing position, a prop moving, or space opening up should tell the story without an explanatory caption.
+
 **Produce:** a short shot card before sending any strokes. Include (1) the beat in a verb, (2) camera size, angle and horizon, (3) silhouette and weight anchor, (4) face angle and eye direction, (5) two character-design anchors, (6) foreground/midground/background roles, and (7) a pass/fail check that would catch the wrong drawing. When color is in scope, add a light arrow and three dominant hues.
 
 - A broad label like “Japanese anime” is not a design. Choose the target proportions (naturalistic school-life, chibi, etc.), eyelid shape and line emphasis, hair mass, and a specific clothing silhouette. If the user supplies a style reference, separate what carries over (e.g. layered dark bob and sailor bow) from what does not (e.g. a reaching pose).

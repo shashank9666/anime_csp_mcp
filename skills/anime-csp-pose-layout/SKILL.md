@@ -5,6 +5,8 @@ description: Block anime character gesture, anatomy, camera, contact and perspec
 
 # Anime pose and layout
 
+Use the approved board and one shared layout for character and background. Mark fixed supports and the movement path separately. Check the full interaction as one unit: for a bag slide, draw the pelvis and bench contact, wrist and grip, and the newly open seat, then compare before and after on the same layout. For moving shots, keep those fixed landmarks in each key rather than restaging them.
+
 **Produce:** a thumbnail and construction layer, not a finished outline. Mark the action line, skull, ribcage, pelvis, limb joints, support surface and overlaps.
 
 1. Block the prop or ground and camera horizon first when they control the pose. In a seated pose, place two hip contacts on the seat plane, the knees in front of the hips, and feet on the same ground plane as the bench legs. Show an actual weight shift: one hip carries more; shoulders and hips need not be level.

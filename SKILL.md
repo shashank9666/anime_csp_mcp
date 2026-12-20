@@ -7,6 +7,16 @@ description: Plan anime or chibi artwork from artist-approved references, draw p
 
 Help the artist make the work, not surrender control of it. Use an approved working copy and a named `AI Assist - <pass>` layer or draft cel. Verify the selected layer/cel visually before any mark. Preserve source art; do not overwrite, flatten, or export by default. A preflight token binds an operation, not artist consent. Permission to use a reference here does not cover training, publication, or redistribution.
 
+## Creative workflow: follow the production guide first
+
+Use [Anime production and Makoto Shinkai art direction](docs/ANIME_PRODUCTION_SHINKAI.md) as the default creative workflow. Read **Assistant instructions** and **Review and retakes** for a new shot, then the relevant stage. The drawing subskills are checklists for carrying out that guide, not competing workflows. This skill still owns CSP tool availability, permissions, draft isolation and live-input verification.
+
+- Start with what changes in the shot. Record the action, camera, supports, prop contacts and what must stay fixed. If there is no reference, make an original design study and value thumbnail in the approved medium before any finished strokes. For a recurring character, record front, three-quarter and profile landmarks and expressions; keep unapproved designs provisional.
+- On animation work, establish timed rough boards and the key poses before clean lines or in-betweens. Preserve camera, grip, volume and timing from the approved rough. For a still, use the equivalent layout and rough gates; do not add animation just because the guide describes it.
+- Work in the smallest complete visual unit: seat and pelvis, head construction, or grip and strap together. Review the readable action and layout before polishing. For color, compare the character against the actual background and pick shadow separation for that shot before adding weather or glow.
+- Diagnose the earliest stage where a failure appears. Repair only that region in a separate draft. If two retakes worsen the same problem, stop and show the best intact draft with the issue. Report actual layers/cels changed and only checks visibly passed.
+- For a reference-free benchmark, follow **The Empty Seat**, C02. First draw the moment after Nila pulls her bag inward; keep the freed seat visible. Do not start C01/C03, color, or effects unless wanted. The guide supplies approximate landmarks, not final stroke coordinates.
+
 ## Choose the smallest art skill for the pass
 
 - No clear reference or pose direction: `$anime-csp-art-direction`, then `$anime-csp-pose-layout`.
@@ -33,6 +43,7 @@ individual skills own drawing decisions. They guide the agent, not the MCP API.
 Read [live rough and cel color](docs/LIVE_ROUGH_AND_CEL_COLOR.md) before executing this workflow. It covers coordinate mapping, batch recovery, and the PSD ordering check that prevented a blank canvas.
 
 ## Other passes
+
 
 - [Artist-first workflow](docs/ARTIST_FIRST_WORKFLOW.md): delegation, draft isolation, review, credit, and a one-region cleanup pilot.
 - [Drawing and pressure reference](docs/ANIME_DRAWING_REFERENCE.md): construction, expression, anatomy and stroke weight. For live work the screenshot-bound controls above take precedence over any scratch-only helpers described there.
